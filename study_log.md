@@ -149,3 +149,43 @@ non-interactive table, so an analyst watching interactive sign-ins alone will
 miss them. To contain this, the SOC must revoke the compromised user's
 sessions and reset the user's password. Access tokens already issued remain
 valid until they expire.
+
+# Week 2 build (November 2026): one report, two directories
+
+I built the same user report twice: `list_users.py` against Entra ID through Microsoft Graph, and `ad_users.py` against Active Directory through LDAP. Production AD is out of scope for my lab work, so the AD script runs against a lab domain controller I built on a Windows Server VM in Azure, reached over LDAPS with certificate validation.
+
+To reuse my week 1 code, I moved the token logic in `graph_auth.py` into a function, `get_token()`, and put the lines that print the claims under `if __name__ == "__main__":`. The file now does nothing when imported except make the function available.
+
+### Five differences between the two directories
+
+**1. How the script proves who it is**
+
+- Entra ID: the app ID and secret go to the sign-in service, not to Graph. The service returns a token, and the script presents that token on every request. Graph never sees the secret.
+- Active Directory: the script sends a username and password directly to the directory at the start of the connection. This is the bind. The connection stays authenticated afterwards.
+
+**2. How I ask for objects and fields**
+
+- Entra ID: the address path selects the type of object (`/users`), and the `$select` parameter lists the fields.
+- Active Directory: the search base says where to look, the filter says which objects (`(&(objectClass=user)(objectCategory=person))`), and the attributes list says which fields.
+
+**3. How paging works**
+
+- Entra ID: each reply contains `@odata.nextLink`, the address of the next page. I wrote the loop myself and stopped when the key was missing.
+- Active Directory: I set `paged_size` and the `ldap3` library fetched every page for me. Without paging, AD returns at most 1,000 results.
+
+**4. How dates are stored**
+
+- Entra ID: readable text in a standard format, for example `2026-11-10T14:03:22Z`. No conversion needed.
+- Active Directory: a count of 100-nanosecond intervals since January 1, 1601. I divide by 10 to get microseconds and add that to the 1601 start date. An empty value means the account has never signed in.
+
+**5. How "disabled" is represented**
+
+- Entra ID: a property, `accountEnabled`, that is true or false.
+- Active Directory: one flag, worth 2, inside `userAccountControl`, a single number that holds many settings. I test it with `& 2` instead of comparing the whole number, because other flags can be set at the same time.
+
+### What went wrong and what I learned
+
+- A failed bind returned `invalidCredentials`. The code after `data` in the server's message gave the real reason: `52e` means the account exists and the password is wrong.
+- Mixing tabs and spaces stopped Python with `TabError`. I converted the file to spaces and set my editor to insert spaces.
+- I ran a server command on my own PC by mistake. I now run `hostname` first when I have a remote session open.
+- A certificate is tied to the server's name, so I connect to the lab server by name and trust its certificate authority explicitly. I did not turn validation off.
