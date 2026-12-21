@@ -58,5 +58,4 @@ def check_ad(conn, username):
         my_dict["last_logon"] = last
     return(my_dict)
 
-print(check_ad(conn,'Donkey'))
-print(check_ad(conn,'user03'))
+print(check_ad(conn,username))
