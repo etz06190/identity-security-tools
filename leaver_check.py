@@ -1,4 +1,4 @@
-
+import argparse
 from ad_users import is_enabled, filetime_to_datetime
 import os
 import ssl
@@ -7,6 +7,15 @@ from ldap3 import Server, Connection, Tls, SUBTREE
 from getpass import getpass
 from dotenv import load_dotenv
 from ldap3.utils.conv import escape_filter_chars
+
+parser = argparse.ArgumentParser()
+parser.add_argument("username") 
+args = parser.parse_args()
+
+PRIVILEGED_GROUPS = ["Domain Admins", "Enterprise Admins", "Schema Admins",
+                     "Administrators", "Account Operators", "Backup Operators",
+                     "Server Operators", "Group Policy Creator Owners"]
+
 
 def connect_ad():
     load_dotenv()
@@ -18,10 +27,7 @@ def connect_ad():
     tls = Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=ca_file)
     server = Server(server_name, port=636, use_ssl=True, tls=tls)
     conn = Connection(server, user=user, password=password, auto_bind=True)
-    return(conn)
-    
-conn = connect_ad()
-print("bound:", conn.bound)
+    return conn
 
 
 def check_ad(conn, username):
@@ -43,9 +49,6 @@ def check_ad(conn, username):
         name = raw["sAMAccountName"][0].decode()
         enabled = is_enabled(raw["userAccountControl"][0])
         last = filetime_to_datetime(raw["lastLogonTimestamp"]) or "never"
-        PRIVILEGED_GROUPS = ["Domain Admins", "Enterprise Admins", "Schema Admins",
-                     "Administrators", "Account Operators", "Backup Operators",
-                     "Server Operators", "Group Policy Creator Owners"]
         priv_group = [] 
         for d in raw["memberOf"]:
             group_name = d.decode().split(",")[0][3:]
@@ -58,4 +61,30 @@ def check_ad(conn, username):
         my_dict["last_logon"] = last
     return(my_dict)
 
-print(check_ad(conn,username))
+def check_salesforce(username):
+    sf = {}
+    sf["username"] = username
+    sf["checked"] = False
+    sf["note"] = "Not implemented yet"
+    return sf 
+
+
+
+conn = connect_ad()
+print("bound:", conn.bound)
+ad = check_ad(conn,args.username)
+sf = check_salesforce(args.username)
+
+def print_report(ad, sf):
+    print(f"Leaver check: {ad['username']}")
+    print("AD")
+    if not ad["found"]:
+        print("  not found")
+    else:
+        print(f"AD found: {ad['found']}, Enabled status: {ad['enabled']}, Last Logon: {str(ad['last_logon'])[:19]}, Privileged groups:  {", ".join(ad['privileged_groups']) or 'none'}")
+    print("Salesforce")
+    print(f"Not checked ({sf['note']})")
+    
+
+print_report(ad, sf)
+
